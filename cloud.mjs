@@ -5,7 +5,7 @@ export async function connectCloud({read,apply,lock,status}) {
  lock(true);
  let client, user, revision, busy=false;
  const message=t=>status(t);
- try { const {createClient}=await import('https://esm.sh/@supabase/supabase-js@2.49.4'); client=createClient(config.url,config.key); }
+ try { const {createClient}=await import('https://esm.sh/@supabase/supabase-js@2.49.4'); const storage={getItem:k=>sessionStorage.getItem(k) ?? localStorage.getItem(k),setItem:(k,v)=>{const remember=localStorage.getItem('earnings-remember')!=='no';const target=remember?localStorage:sessionStorage;const other=remember?sessionStorage:localStorage;target.setItem(k,v);other.removeItem(k);},removeItem:k=>{localStorage.removeItem(k);sessionStorage.removeItem(k);}}; client=createClient(config.url,config.key,{auth:{storage,persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}); }
  catch {message('Не удалось загрузить облако. Обнови страницу.');return null;}
  async function load(){
   lock(true); revision=undefined;
@@ -25,15 +25,23 @@ export async function connectCloud({read,apply,lock,status}) {
   const {data,error}=await client.auth.getSession();if(error)throw error;
   user=data.session?.user;
   $('cloud-login').hidden=!!user;$('cloud-logout').hidden=!user;$('cloud-refresh').hidden=!user;
-  if(user) await load(); else {lock(true);message('Войди, чтобы открыть личные записи.');}
+  $('cloud-password').hidden=!user; if(user) await load(); else {lock(true);message('Войди, чтобы открыть личные записи.');}
  }
  $('cloud-login').hidden=false;
- $('cloud-login').onclick=async()=>{
-  const email=prompt('Электронная почта');if(!email)return;
-  const {error}=await client.auth.signInWithOtp({email:email.trim(),options:{emailRedirectTo:location.origin+location.pathname}});
-  message(error?'Не удалось отправить ссылку: '+error.message:'Ссылка для входа отправлена на почту.');
- };
- $('cloud-logout').onclick=async()=>{if(busy)return;lock(true);const {error}=await client.auth.signOut();if(error){message(error.message);return;}location.reload();};
+ const authDialog=$('auth-dialog'), authForm=$('auth-form');
+ let mode='login';
+ function openAuth(next){mode=next;authForm.reset();$('auth-email').hidden=next==='password';$('auth-email-input').required=next!=='password';$('auth-password').hidden=false;$('auth-pass-input').required=true;$('auth-pass-input').minLength=next==='password'?8:1;$('auth-pass-input').autocomplete=next==='password'?'new-password':'current-password';$('auth-remember').hidden=next==='password';$('auth-title').textContent=next==='password'?'Установить пароль':'Вход в аккаунт';$('auth-submit').textContent=next==='password'?'Сохранить пароль':'Войти';$('auth-link').hidden=next==='password';$('auth-error').textContent='';authDialog.showModal();}
+ $('cloud-login').onclick=()=>openAuth('login');
+ $('cloud-password').onclick=()=>openAuth('password');
+ $('auth-close').onclick=()=>authDialog.close();
+ function remember(){localStorage.setItem('earnings-remember',$('auth-remember-input').checked?'yes':'no');}
+ authForm.onsubmit=async e=>{e.preventDefault();$('auth-submit').disabled=true;$('auth-link').disabled=true;try{
+ const password=$('auth-pass-input').value;
+ if(mode==='password'){const {error}=await client.auth.updateUser({password});if(error)throw error;authDialog.close();message('Пароль сохранён. Теперь можно входить по почте и паролю.');}
+ else {remember();const {error}=await client.auth.signInWithPassword({email:$('auth-email-input').value.trim(),password});if(error)throw error;authDialog.close();await start();}
+ }catch(e){$('auth-error').textContent=e.message;message('Ошибка авторизации: '+e.message);}finally{$('auth-pass-input').value='';$('auth-submit').disabled=false;$('auth-link').disabled=false;}};
+ $('auth-link').onclick=async()=>{if(!$('auth-email-input').reportValidity())return;remember();$('auth-link').disabled=true;$('auth-submit').disabled=true;try{const {error}=await client.auth.signInWithOtp({email:$('auth-email-input').value.trim(),options:{shouldCreateUser:false,emailRedirectTo:location.origin+location.pathname}});if(error)throw error;authDialog.close();message('Ссылка отправлена. После входа нажми «Установить пароль».');}catch(e){$('auth-error').textContent=e.message;}finally{$('auth-link').disabled=false;$('auth-submit').disabled=false;}};
+ $('cloud-logout').onclick=async()=>{if(busy)return;lock(true);const {error}=await client.auth.signOut({scope:"local"});if(error){message(error.message);return;}location.reload();};
  $('cloud-refresh').onclick=async()=>{if(busy)return;try{await load();}catch(e){message('Ошибка загрузки: '+e.message);}};
  try{await start();}catch(e){message('Ошибка подключения: '+e.message);}
  return {async save(payload){
