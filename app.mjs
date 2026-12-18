@@ -1,3 +1,4 @@
+import {dailyEarnings} from './chart.mjs';
 import {connectCloud} from './cloud.mjs';
 import {config} from './cloud-config.mjs';
 import {cents, shiftMinutes, earnings, totals, dateKey} from './ledger.mjs';
@@ -43,7 +44,9 @@ function render() {
  $('service-total').textContent='Услуги за месяц: '+money(t.services,'RUB')+(separate?' · отдельно от почасового итога':' · включены в итог');
  $('status').textContent=storageBlocked?'Хранилище недоступно. Записи не будут сохраняться.':data.rate?'Ставка: '+money(data.rate)+' / ч':'Сначала задай часовую ставку и валюту.';
  const rows = data.entries.filter(x=>x.month===current).reverse().sort((a,b)=>b.day.localeCompare(a.day));
- $('count').textContent=rows.length ? String(rows.length) : '';
+ renderChart(current,t);
+ $('history-month').textContent=monthName();
+ $('count').textContent=rows.length ? 'Записей: '+rows.length : '';
  $('empty').hidden=rows.length>0;
  const days = new Map();
  for(const row of rows) {
@@ -79,6 +82,25 @@ function render() {
      row.append(details,sum,remove);return row;
    }));
    group.append(h,list);return group;
+ }));
+}
+function renderChart(current,t){
+ const days=dailyEarnings(data.entries,current);
+ const separate=!!data.currency && data.currency!=='RUB';
+ $('chart-work').textContent=money(t.earned,data.currency||'RUB');
+ $('chart-services').textContent=money(t.services,'RUB');
+ $('chart-note').textContent=separate?'Разные валюты: отдельные шкалы, суммы не складываются.':'Начисления за каждый день · без выплат';
+ $('chart-detail').textContent=days.some(d=>d.work||d.service)?'Нажми на день, чтобы увидеть сумму.':'Пока нет начислений за этот месяц.';
+ const max=Math.max(1,...days.map(d=>d.work+d.service));
+ const workMax=Math.max(1,...days.map(d=>d.work));
+ const serviceMax=Math.max(1,...days.map(d=>d.service));
+ $('chart').replaceChildren(...days.map((d,i)=>{
+  const button=document.createElement('button');button.type='button';button.className='chart-day';
+  const bars=document.createElement('span');bars.className='chart-bars'+(separate?' separate':'');
+  for(const kind of ['work','service']){const bar=document.createElement('span');bar.className='chart-bar '+kind;bar.style.height=(100*d[kind]/(separate?(kind==='work'?workMax:serviceMax):max))+'%';bars.append(bar);}
+  const label=document.createElement('span');label.className='chart-label';label.textContent=(i===0||(i+1)%5===0||i===days.length-1)?String(i+1):'';
+  const detail=(i+1)+' число · Часы: '+money(d.work,data.currency||'RUB')+' · Услуги: '+money(d.service,'RUB');
+  button.setAttribute('aria-label',detail);button.onclick=()=>{$('chart-detail').textContent=detail;};button.append(bars,label);return button;
  }));
 }
 const currencies = [['RUB','₽ Российский рубль'],['EUR','€ Евро'],['USD','$ Доллар США'],['GBP','£ Фунт стерлингов'],['KZT','₸ Казахстанский тенге'],['THB','฿ Тайский бат'],['KRW','₩ Южнокорейская вона']];
@@ -177,6 +199,8 @@ function openForm(kind,id) {
  if(kind!=='work' && kind!=='service') $('fields').oninput=null;
  dialog.showModal();
 }
+$('open-history').onclick=()=>$('history-dialog').showModal();
+$('history-close').onclick=()=>$('history-dialog').close();
 $('settings').onclick=()=>openForm('rate');
 $('work').onclick=()=>openForm(data.rate?'work':'rate');
 $('pay').onclick=()=>openForm('payment');
@@ -231,5 +255,5 @@ render();
 const localSnapshot=data;
 if(config.url && config.key){
  data=initial();render();
- cloud=await connectCloud({read:()=>localSnapshot,apply:next=>{data=next;storageBlocked=false;render();},lock:locked=>{for(const id of ['settings','work','pay','services']) $(id).disabled=locked; if(locked){if(dialog.open)dialog.close();data=initial();render();}},status:text=>$('cloud-status').textContent=text});
+ cloud=await connectCloud({read:()=>localSnapshot,apply:next=>{data=next;storageBlocked=false;render();},lock:locked=>{for(const id of ['settings','work','pay','services']) $(id).disabled=locked; if(locked){if(dialog.open)dialog.close();if($('history-dialog').open)$('history-dialog').close();data=initial();render();}},status:text=>$('cloud-status').textContent=text});
 }else $('cloud-status').textContent='Локальный режим · облако не настроено';
