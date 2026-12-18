@@ -1,5 +1,5 @@
 import {dailyEarnings} from './chart.mjs';
-import {connectCloud} from './cloud.mjs';
+import {connectCloud} from './cloud.mjs?v=4';
 import {config} from './cloud-config.mjs';
 import {cents, shiftMinutes, earnings, totals, dateKey} from './ledger.mjs';
 import {menuServices, cardServices, fixedServices, frequentServices, entryCategory, serviceRate, serviceAmount} from './catalog.mjs';
@@ -162,7 +162,7 @@ function openForm(kind,id) {
     return button;
   });
   $('fixed-services').append(...fixedButtons);
-  const quickNames=frequent.filter(name=>!fixedServices.some(s=>s.menu && s.name===name));
+  const quickNames=frequent.filter(name=>cardServices.some(s=>s.name===name)||menuServices.some(s=>s.name===name));
   const quickButtons=quickNames.map(name=>{
     const button=document.createElement('button');
     button.type='button';button.className='quick-service';button.textContent=name;
